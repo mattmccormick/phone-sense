@@ -6,6 +6,127 @@ debug_apk := "app/build/outputs/apk/debug/app-debug.apk"
 # Build the release APK.
 build: (_gradle "assembleRelease")
 
+# Bump the version in app/build.gradle.kts, write its changelog, commit nothing.
+release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "error: working tree must be clean before releasing" >&2
+        exit 1
+    fi
+
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+    if [[ "$branch" != "main" ]]; then
+        echo "error: release must run on main, not $branch" >&2
+        exit 1
+    fi
+
+    git fetch origin main
+    if ! git merge-base --is-ancestor origin/main HEAD; then
+        echo "error: origin/main is ahead of HEAD; pull or rebase onto it first" >&2
+        exit 1
+    fi
+
+    just_bin={{quote(just_executable())}}
+    current_name="$("$just_bin" -- _version-field versionName)"
+    current_code="$("$just_bin" -- _version-field versionCode)"
+    if [[ ! "$current_name" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+        echo "error: current versionName $current_name is not MAJOR.MINOR.PATCH" >&2
+        exit 1
+    fi
+    major="${BASH_REMATCH[1]}"
+    minor="${BASH_REMATCH[2]}"
+    patch="${BASH_REMATCH[3]}"
+
+    patch_name="$major.$minor.$((patch + 1))"
+    minor_name="$major.$((minor + 1)).0"
+    major_name="$((major + 1)).0.0"
+
+    printf 'Current version: %s (versionCode %s)\n' "$current_name" "$current_code"
+    printf '  1) patch  %s\n' "$patch_name"
+    printf '  2) minor  %s\n' "$minor_name"
+    printf '  3) major  %s\n' "$major_name"
+    new_name=""
+    read -r -p 'New version, or a choice [1]: ' new_name || true
+    case "$new_name" in
+        "" | 1 | patch) new_name="$patch_name" ;;
+        2 | minor) new_name="$minor_name" ;;
+        3 | major) new_name="$major_name" ;;
+        *) new_name="${new_name#v}" ;;
+    esac
+
+    if [[ ! "$new_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "error: $new_name is not MAJOR.MINOR.PATCH" >&2
+        exit 1
+    fi
+    lowest="$(printf '%s\n%s\n' "$current_name" "$new_name" | sort -V | head -n1)"
+    if [[ "$new_name" == "$current_name" || "$lowest" != "$current_name" ]]; then
+        echo "error: $new_name is not higher than the current version $current_name" >&2
+        exit 1
+    fi
+
+    tag="v$new_name"
+    git check-ref-format "refs/tags/$tag"
+    if git show-ref --verify --quiet "refs/tags/$tag"; then
+        echo "error: tag $tag already exists" >&2
+        exit 1
+    fi
+    if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+        echo "error: tag $tag already exists on origin" >&2
+        exit 1
+    fi
+
+    new_code=$((current_code + 1))
+    changelog="fastlane/metadata/android/en-US/changelogs/$new_code.txt"
+    draft="${TMPDIR:-/tmp}/phone-sense-changelog-$new_code.txt"
+
+    if [[ ! -s "$draft" ]]; then
+        : > "$draft"
+        if [[ -f "$changelog" ]]; then
+            cat "$changelog" >> "$draft"
+        fi
+        {
+            printf '# Phone Sense %s (versionCode %s).\n' "$new_name" "$new_code"
+            printf '# At most 500 characters. Lines starting with # are ignored.\n'
+            if git show-ref --verify --quiet "refs/tags/v$current_name"; then
+                printf '# Commits since v%s:\n' "$current_name"
+                git log --no-merges --format='#   %s' "v$current_name..HEAD"
+            fi
+        } >> "$draft"
+    fi
+
+    editor="${VISUAL:-${EDITOR:-vi}}"
+    $editor "$draft"
+
+    notes="$(grep -v '^#' "$draft" || true)"
+    if [[ -z "${notes//[[:space:]]/}" ]]; then
+        echo "aborting: $draft has no release notes" >&2
+        exit 1
+    fi
+    if (( ${#notes} > 500 )); then
+        echo "error: the release notes are ${#notes} characters; the limit is 500" >&2
+        exit 1
+    fi
+
+    # BSD sed's -i takes a backup suffix, so edit through a temporary file.
+    bumped="$(mktemp "${TMPDIR:-/tmp}/phone-sense-build-gradle.XXXXXX")"
+    trap 'rm -f "$bumped"' EXIT
+    sed -E \
+        -e "s/^([[:space:]]*versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\\1$new_code/" \
+        -e "s/^([[:space:]]*versionName[[:space:]]*=[[:space:]]*\")[^\"]+/\\1$new_name/" \
+        app/build.gradle.kts > "$bumped"
+    cat "$bumped" > app/build.gradle.kts
+
+    if [[ "$("$just_bin" -- _version-field versionName)" != "$new_name" \
+       || "$("$just_bin" -- _version-field versionCode)" != "$new_code" ]]; then
+        echo "error: app/build.gradle.kts is not at $new_name (versionCode $new_code)" >&2
+        exit 1
+    fi
+
+    printf '%s\n' "$notes" > "$changelog"
+    printf 'Set %s (versionCode %s) and wrote %s\n' "$new_name" "$new_code" "$changelog"
+
 # Create and push an annotated release tag from app/build.gradle.kts's versionName.
 tag:
     #!/usr/bin/env bash
