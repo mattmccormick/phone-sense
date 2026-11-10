@@ -16,13 +16,7 @@ tag:
         exit 1
     fi
 
-    mapfile -t versions < <(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts)
-    if [[ ${#versions[@]} -ne 1 || -z "${versions[0]}" ]]; then
-        echo "error: expected exactly one static versionName in app/build.gradle.kts" >&2
-        exit 1
-    fi
-
-    tag="v${versions[0]}"
+    tag="v$({{quote(just_executable())}} -- _version-field versionName)"
     git check-ref-format "refs/tags/$tag"
     if git show-ref --verify --quiet "refs/tags/$tag"; then
         echo "error: tag $tag already exists" >&2
@@ -99,6 +93,23 @@ permissions package="":
 
 # Remove build outputs.
 clean: (_gradle "clean")
+
+# Print the single static versionName or versionCode in app/build.gradle.kts.
+[private]
+_version-field field:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    mapfile -t values < <(sed -nE \
+        -e 's/^[[:space:]]*{{field}}[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
+        -e 's/^[[:space:]]*{{field}}[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' \
+        app/build.gradle.kts)
+    if [[ ${#values[@]} -ne 1 ]]; then
+        echo "error: expected exactly one static {{field}} in app/build.gradle.kts" >&2
+        exit 1
+    fi
+
+    printf '%s\n' "${values[0]}"
 
 # Run Gradle with JDK 17, preferring JAVA_HOME when it is already compatible.
 [private]
