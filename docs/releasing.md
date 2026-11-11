@@ -134,6 +134,12 @@ with no configuration, release packages are unsigned.
 
 ## Prepare each release
 
+`just release` does steps 1, 2, 3, and 7. It shows the current version and asks
+for a patch, minor, or major increase, or for an exact version. It opens your
+editor for the changelog, then runs the checks. It then commits, pushes `main`,
+and pushes the tag. If a check fails, it restores the version files and keeps
+the changelog draft. Steps 4 to 6 stay manual.
+
 1. Update `versionName` and increase `versionCode` in `app/build.gradle.kts`.
    Every newly uploaded Play build needs an unused, higher code; keep codes
    increasing across channels. Confirm availability before using the initial
