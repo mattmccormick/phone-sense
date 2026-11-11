@@ -2,6 +2,7 @@ android_home := env_var_or_default("ANDROID_HOME", env_var("HOME") / "Android/Sd
 build_tools := android_home / "build-tools/36.0.0"
 application_id := "ca.mattmccormick.phone_sense"
 debug_apk := "app/build/outputs/apk/debug/app-debug.apk"
+release_apk_dir := "app/build/outputs/apk/release"
 
 # Build the release APK.
 build: (_gradle "assembleRelease")
@@ -117,6 +118,8 @@ release:
         -e "s/^([[:space:]]*versionName[[:space:]]*=[[:space:]]*\")[^\"]+/\\1$new_name/" \
         app/build.gradle.kts > "$bumped"
     cat "$bumped" > app/build.gradle.kts
+    rm -f "$bumped"
+    trap - EXIT
 
     if [[ "$("$just_bin" -- _version-field versionName)" != "$new_name" \
        || "$("$just_bin" -- _version-field versionCode)" != "$new_code" ]]; then
@@ -126,6 +129,33 @@ release:
 
     printf '%s\n' "$notes" > "$changelog"
     printf 'Set %s (versionCode %s) and wrote %s\n' "$new_name" "$new_code" "$changelog"
+
+    restore_version_files() {
+        git checkout -- app/build.gradle.kts
+        if git ls-files --error-unmatch "$changelog" >/dev/null 2>&1; then
+            git checkout -- "$changelog"
+        else
+            rm -f "$changelog"
+        fi
+        printf 'Release v%s failed; version files restored. Changelog draft kept at %s\n' \
+            "$new_name" "$draft" >&2
+    }
+    trap restore_version_files EXIT
+
+    "$just_bin" -- test
+    "$just_bin" -- build
+    apk="{{release_apk_dir}}/app-release.apk"
+    if [[ ! -f "$apk" ]]; then
+        apk="{{release_apk_dir}}/app-release-unsigned.apk"
+    fi
+    "$just_bin" -- permissions "$apk"
+    # _gradle passes its arguments as one quoted string, so each task needs its own call.
+    "$just_bin" -- _gradle lintRelease
+    "$just_bin" -- _gradle bundleRelease
+
+    trap - EXIT
+    rm -f "$draft"
+    printf 'Checks passed for %s; the version files are uncommitted\n' "$new_name"
 
 # Create and push an annotated release tag from app/build.gradle.kts's versionName.
 tag:
