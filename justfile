@@ -7,7 +7,7 @@ release_apk_dir := "app/build/outputs/apk/release"
 # Build the release APK.
 build: (_gradle "assembleRelease")
 
-# Bump the version in app/build.gradle.kts, write its changelog, commit nothing.
+# Bump the version, write its changelog, run the checks, then commit, push, and tag.
 release:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -153,9 +153,25 @@ release:
     "$just_bin" -- _gradle lintRelease
     "$just_bin" -- _gradle bundleRelease
 
+    git add app/build.gradle.kts "$changelog"
+    git commit --signoff -m "Release v$new_name"
     trap - EXIT
     rm -f "$draft"
-    printf 'Checks passed for %s; the version files are uncommitted\n' "$new_name"
+
+    finish_by_hand() {
+        printf 'Committed v%s but the push or tag failed. Finish with: git push origin main && just tag\n' \
+            "$new_name" >&2
+    }
+    trap finish_by_hand EXIT
+
+    git push origin main
+    "$just_bin" -- tag
+    trap - EXIT
+
+    aab="app/build/outputs/bundle/release/app-release.aab"
+    printf 'Released v%s (versionCode %s).\n' "$new_name" "$new_code"
+    sha256sum "$apk" "$aab"
+    printf 'Upload %s to the Play test track. F-Droid picks up the tag on its own.\n' "$aab"
 
 # Create and push an annotated release tag from app/build.gradle.kts's versionName.
 tag:
