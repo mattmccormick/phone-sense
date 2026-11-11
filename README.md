@@ -51,6 +51,9 @@ Run `just --list` to see the available commands:
 
 - `just build` builds the release APK (also the default for `just`). It is
   unsigned unless release signing is configured as described below.
+- `just release` asks for the new version and the changelog, runs the release
+  checks, then commits, tags, and pushes. See
+  [Prepare each release](docs/releasing.md#prepare-each-release).
 - `just tag` creates an annotated release tag (`v<versionName>`) from
   `app/build.gradle.kts` and pushes it to `origin`. It requires a clean working tree.
 - `just debug` builds the debug APK.
