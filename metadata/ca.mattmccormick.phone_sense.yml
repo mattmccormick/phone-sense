@@ -20,7 +20,16 @@ Builds:
     gradleprops:
       - includeDependencyMetadata=false
 
+  - versionName: 0.1.2
+    versionCode: 3
+    commit: f82937187f663e2ca3b219e18f6d851d751f6f51
+    subdir: app
+    gradle:
+      - yes
+    gradleprops:
+      - includeDependencyMetadata=false
+
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.1.1
-CurrentVersionCode: 2
+CurrentVersion: 0.1.2
+CurrentVersionCode: 3
