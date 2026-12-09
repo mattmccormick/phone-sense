@@ -241,11 +241,11 @@ fdroid-check version_code="":
     # exec bit, so this doesn't show as a change in fdroiddata.
     chmod go-rwx "$fdroiddata/config.yml"
 
-    # fdroiddata's config.yml reads serverwebroot from the environment for F-Droid's
-    # own deploy. A local check never deploys, but a blank value logs two errors.
+    # fdroiddata's config.yml reads serverwebroot from the environment and deploys the
+    # build's process logs there. A throwaway directory in the container takes them.
     docker run --rm -i -u vagrant --entrypoint /bin/bash \
         -e APP={{quote(application_id)}} -e CODE="$code" \
-        -e serverwebroot=/tmp/fdroid-check-unused-webroot \
+        -e serverwebroot=/tmp/fdroid-check-webroot \
         -v "$fdroiddata:/build:z" \
         -v "$fdroidserver:/home/vagrant/fdroidserver:Z" \
         registry.gitlab.com/fdroid/fdroidserver:buildserver -s <<'EOF'
@@ -255,6 +255,7 @@ fdroid-check version_code="":
     export PYTHONPATH="/home/vagrant/fdroidserver"
     export JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 >/dev/null \
         | awk -F= '/java.home/ {gsub(/[[:space:]]/, "", $2); print $2}')"
+    mkdir -p /tmp/fdroid-check-webroot/repo/status
     cd /build
     fdroid readmeta
     cp "metadata/$APP.yml" /tmp/recipe-before.yml
