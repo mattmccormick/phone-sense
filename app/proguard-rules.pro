@@ -1,1 +1,2 @@
-# Release builds do not minify yet. Rules go here when they do.
+# The source is public, so obfuscation buys nothing and readable stack traces help bug reports.
+-dontobfuscate
