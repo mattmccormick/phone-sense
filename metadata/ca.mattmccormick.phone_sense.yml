@@ -11,15 +11,6 @@ RepoType: git
 Repo: https://github.com/mattmccormick/phone-sense.git
 
 Builds:
-  - versionName: 0.1.1
-    versionCode: 2
-    commit: 1a5c4a7350399864ef20f19c8ae700c150bf003d
-    subdir: app
-    gradle:
-      - yes
-    gradleprops:
-      - includeDependencyMetadata=false
-
   - versionName: 0.1.2
     versionCode: 3
     commit: f82937187f663e2ca3b219e18f6d851d751f6f51
