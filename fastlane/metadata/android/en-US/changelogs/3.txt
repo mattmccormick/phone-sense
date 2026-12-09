@@ -1,0 +1,8 @@
+Browse past weeks and see your progress in notifications
+
+* Page back through earlier weeks on the Home chart
+* Tap a day on the chart to see its values, and tap them to open that day
+* See your progress chart in the daily and weekly notifications
+* Fix the daily notification arriving hours later than expected
+* Support Android 17
+* Smaller, faster app
