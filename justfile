@@ -194,6 +194,82 @@ tag:
     git push origin "$tag"
     printf 'Created tag %s at %s\n' "$tag" "$(git rev-parse --short HEAD)"
 
+# Check and build the fdroiddata recipe in F-Droid's build-server container.
+fdroid-check version_code="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    code={{quote(version_code)}}
+    if [[ -z "$code" ]]; then
+        code="$({{quote(just_executable())}} -- _version-field versionCode)"
+    fi
+    if [[ ! "$code" =~ ^[0-9]+$ ]]; then
+        echo "error: version code must be a number, not $code" >&2
+        exit 1
+    fi
+
+    fdroiddata="${FDROIDDATA_DIR:-$HOME/projects/fdroiddata}"
+    fdroidserver="${FDROIDSERVER_DIR:-$HOME/projects/fdroidserver}"
+    recipe="$fdroiddata/metadata/{{application_id}}.yml"
+    if [[ ! -f "$recipe" ]]; then
+        echo "error: $recipe not found; set FDROIDDATA_DIR to your fdroiddata checkout" >&2
+        exit 1
+    fi
+    if ! grep -Eq "^[[:space:]]+versionCode: $code$" "$recipe"; then
+        echo "error: $recipe has no build with versionCode $code" >&2
+        exit 1
+    fi
+
+    # Docker creates a missing bind-mount source as an empty root-owned directory,
+    # which then blocks the clone.
+    if [[ -d "$fdroidserver" && -z "$(ls -A "$fdroidserver")" ]]; then
+        if ! rmdir "$fdroidserver" 2>/dev/null; then
+            echo "error: $fdroidserver is an empty directory you can't remove; run: sudo rmdir $fdroidserver" >&2
+            exit 1
+        fi
+    fi
+    if [[ ! -x "$fdroidserver/fdroid" ]]; then
+        if [[ -e "$fdroidserver" ]]; then
+            echo "error: $fdroidserver exists but is not an fdroidserver checkout" >&2
+            exit 1
+        fi
+        git clone --depth=1 https://gitlab.com/fdroid/fdroidserver.git "$fdroidserver"
+    fi
+    printf 'fdroidserver %s\n' "$(git -C "$fdroidserver" rev-parse --short HEAD)"
+
+    # fdroidserver warns on a group- or world-readable config.yml; git keeps only the
+    # exec bit, so this doesn't show as a change in fdroiddata.
+    chmod go-rwx "$fdroiddata/config.yml"
+
+    # fdroiddata's config.yml reads serverwebroot from the environment for F-Droid's
+    # own deploy. A local check never deploys, but a blank value logs two errors.
+    docker run --rm -i -u vagrant --entrypoint /bin/bash \
+        -e APP={{quote(application_id)}} -e CODE="$code" \
+        -e serverwebroot=/tmp/fdroid-check-unused-webroot \
+        -v "$fdroiddata:/build:z" \
+        -v "$fdroidserver:/home/vagrant/fdroidserver:Z" \
+        registry.gitlab.com/fdroid/fdroidserver:buildserver -s <<'EOF'
+    set -euo pipefail
+    . /etc/profile
+    export PATH="/home/vagrant/fdroidserver:$PATH"
+    export PYTHONPATH="/home/vagrant/fdroidserver"
+    export JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 >/dev/null \
+        | awk -F= '/java.home/ {gsub(/[[:space:]]/, "", $2); print $2}')"
+    cd /build
+    fdroid readmeta
+    cp "metadata/$APP.yml" /tmp/recipe-before.yml
+    fdroid rewritemeta "$APP"
+    if ! diff -u /tmp/recipe-before.yml "metadata/$APP.yml"; then
+        echo "error: rewritemeta reformatted the recipe in fdroiddata as shown above; copy it back to this repository's metadata/ and run again" >&2
+        exit 1
+    fi
+    fdroid lint "$APP"
+    fdroid checkupdates --allow-dirty "$APP"
+    fdroid build --test --no-tarball "$APP:$CODE"
+    fdroid scanner --exit-code "/build/tmp/${APP}_${CODE}.apk"
+    echo "F-Droid check passed for $APP versionCode $CODE"
+    EOF
+
 # Build the debug APK; this is the one `install` and default `permissions` use.
 debug: (_gradle "assembleDebug")
 

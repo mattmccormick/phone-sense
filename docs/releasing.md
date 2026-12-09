@@ -285,42 +285,25 @@ repository's `metadata/` directory does not submit it to F-Droid; copy it into t
    let F-Droid discover later tagged releases.
 
 3. Validate the recipe with the current F-Droid server tools. Install Docker if
-   needed, and clone current `fdroidserver` source separately from the app and
-   `fdroiddata` repositories:
+   needed, then run from this repository:
 
    ```sh
-   git clone --depth=1 https://gitlab.com/fdroid/fdroidserver.git \
-     "$HOME/projects/fdroidserver"
+   just fdroid-check
    ```
 
-   Start the official build-server container from the `fdroiddata` checkout:
+   The recipe checks the build of the current `versionCode` in
+   `$HOME/projects/fdroiddata`. To check another build, give its version code,
+   for example `just fdroid-check 2`. Set `FDROIDDATA_DIR` or `FDROIDSERVER_DIR`
+   when the checkouts are elsewhere. On the first run it clones current
+   `fdroidserver` source to `$HOME/projects/fdroidserver`. It then starts the
+   official `buildserver` container and runs `readmeta`, a `rewritemeta` dry
+   run, `lint`, `checkupdates`, `build --test` and `scanner` on the APK.
 
-   ```sh
-   docker run --rm -i -u vagrant --entrypoint /bin/bash \
-     -v "$HOME/projects/fdroiddata:/build:z" \
-     -v "$HOME/projects/fdroidserver:/home/vagrant/fdroidserver:Z" \
-     registry.gitlab.com/fdroid/fdroidserver:buildserver -s <<'EOF'
-   . /etc/profile
-   export PATH="/home/vagrant/fdroidserver:$PATH"
-   export PYTHONPATH="/home/vagrant/fdroidserver"
-   export JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 >/dev/null \
-     | awk -F= '/java.home/ {gsub(/[[:space:]]/, "", $2); print $2}')"
-   cd /build
-   fdroid readmeta
-   fdroid rewritemeta --list ca.mattmccormick.phone_sense
-   fdroid lint ca.mattmccormick.phone_sense
-   fdroid checkupdates --allow-dirty ca.mattmccormick.phone_sense
-   fdroid build --test --no-tarball ca.mattmccormick.phone_sense:2
-   fdroid scanner --exit-code /build/tmp/ca.mattmccormick.phone_sense_2.apk
-   EOF
-   ```
-
-   `rewritemeta --list` is a dry run. If it lists the recipe, run
-   `fdroid rewritemeta ca.mattmccormick.phone_sense`, inspect the resulting diff,
-   and rerun lint. `checkupdates` must be able to reach the public source and find
-   the release tag. The build runs F-Droid's source scan; `scanner` checks the
-   produced APK. Replace `:2` and the APK filename with the current version code
-   for future releases.
+   If `rewritemeta` reformats the recipe, the recipe prints the diff and stops,
+   leaving the reformatted file in `fdroiddata`. Inspect it, copy it back to
+   `metadata/` in this repository, and run the recipe again. `checkupdates` must be able to reach the public
+   source and find the release tag. The build runs F-Droid's source scan;
+   `scanner` checks the produced APK.
 
 4. Do not treat every Gradle failure as a recipe defect. The packaged
    `fdroidserver` 2.4.5 used on the host failed on Gradle 9.3.1 with
