@@ -9,6 +9,6 @@ Phone Sense can send four kinds of notification:
 * A reminder when the current week does not have a goal
 * An alert if usage access is turned off and screen time cannot be collected
 
-Notifications are optional. You choose their time and can turn them off in Android settings.
+Notifications are optional. You can turn them off in Android settings.
 
 To measure screen time, Phone Sense asks for Android's usage access permission. This permission lets the app read when other apps were used. Phone Sense uses that information on your device to calculate daily totals. It does not read the content of other apps, and it has no internet permission. Android backup and device transfer are controlled by Android and your device settings.
